@@ -22,20 +22,20 @@ enum ENUM_LOT_TYPE  { LOT_FIXED, LOT_RISK };
 //--- Keltner Channel Settings
 input group "=== Keltner Channel Settings ==="
 input int    InpKeltnerPeriod      = 40;            // Keltner EMA Period (increased for M1)
-input double InpKeltnerMultiplier  = 2.0;           // Keltner ATR Multiplier
+input double InpKeltnerMultiplier  = 2.5;           // Keltner ATR Multiplier
 input int    InpATRPeriod          = 30;            // ATR Period (increased for M1)
 
 //--- Trend Filter Settings
 input group "=== Trend Filter Settings ==="
 input int    InpH1_EMAPeriod       = 20;            // H1 EMA Period for Trend Bias
-input bool   InpUseADXFilter       = false;         // Enable ADX Momentum Filter
+input bool   InpUseADXFilter       = true;          // Enable ADX Momentum Filter
 input int    InpADXPeriod          = 14;            // ADX Period
-input double InpADXThreshold       = 25.0;          // ADX Minimum Threshold
+input double InpADXThreshold       = 28.0;          // ADX Minimum Threshold
 
 //--- Stop Loss Settings
 input group "=== Stop Loss Settings ==="
 input ENUM_SL_TYPE InpSLType       = SL_ATR;        // Stop Loss Type
-input double InpSL_ATR_Multiplier  = 1.5;           // SL ATR Multiplier (wider for safety)
+input double InpSL_ATR_Multiplier  = 1.8;           // SL ATR Multiplier (wider for safety)
 input int    InpSwingLookback      = 10;            // Swing Lookback Bars (if Swing mode)
 
 //--- Take Profit Settings
@@ -140,7 +140,8 @@ int OnInit()
       if(handleADX_M1 == INVALID_HANDLE) { Print("Failed to create ADX handle"); return INIT_FAILED; }
    }
 
-   Print("=== ULTRA SAFETY EA v1.03 M1 GOLD INITIALIZED ===");
+   Print("=== ULTRA SAFETY EA v1.04 Dynamic M1 GOLD INITIALIZED ===",
+         (InpUseDynamicRisk ? " | Dynamic Risk Enabled" : ""));
    Print("Risk: ", InpRiskPercent, "% | Max Consec Losses: ", InpMaxConsecLosses,
          " | News Filter: ", InpUseNewsFilter ? "ON" : "OFF");
 
@@ -360,19 +361,15 @@ double GetATR()
 int GetTradeSignal()
 {
    double ema[], atr[], close[], h1_ema[], h1_close[];
-   ArraySetAsSeries(ema,      true);
-   ArraySetAsSeries(atr,      true);
-   ArraySetAsSeries(close,    true);
-   ArraySetAsSeries(h1_ema,   true);
-   ArraySetAsSeries(h1_close, true);
+   ArraySetAsSeries(ema, true); ArraySetAsSeries(atr, true); ArraySetAsSeries(close, true);
+   ArraySetAsSeries(h1_ema, true); ArraySetAsSeries(h1_close, true);
 
-   if(CopyBuffer(handleEMA_M1, 0, 0, 3, ema)         < 3) return 0;
-   if(CopyBuffer(handleATR_M1, 0, 0, 3, atr)         < 3) return 0;
+   if(CopyBuffer(handleEMA_M1, 0, 0, 3, ema) < 3) return 0;
+   if(CopyBuffer(handleATR_M1, 0, 0, 3, atr) < 3) return 0;
    if(CopyClose(_Symbol, PERIOD_CURRENT, 0, 3, close) < 3) return 0;
-   if(CopyBuffer(handleEMA_H1, 0, 0, 2, h1_ema)       < 2) return 0;
-   if(CopyClose(_Symbol, PERIOD_H1, 0, 2, h1_close)   < 2) return 0;
+   if(CopyBuffer(handleEMA_H1, 0, 0, 2, h1_ema) < 2) return 0;
+   if(CopyClose(_Symbol, PERIOD_H1, 0, 2, h1_close) < 2) return 0;
 
-   // Keltner bands at bar 1 and bar 2 (confirmed bars)
    double kUpper1 = ema[1] + InpKeltnerMultiplier * atr[1];
    double kLower1 = ema[1] - InpKeltnerMultiplier * atr[1];
    double kUpper2 = ema[2] + InpKeltnerMultiplier * atr[2];
@@ -381,18 +378,26 @@ int GetTradeSignal()
    bool h1Bullish = h1_close[1] > h1_ema[1];
    bool h1Bearish = h1_close[1] < h1_ema[1];
 
-   if(InpUseADXFilter)
+   // ==================== HIGH-PROBABILITY FILTERS ====================
+   // ADX forced ON for quality; threshold raised to 28 for stronger momentum only
+   // (input vars are read-only in MQL5, so we use local overrides)
+   bool  useADX      = true;                                          // force ON
+   double adxMinimum = (InpADXThreshold < 28.0) ? 28.0 : InpADXThreshold; // min 28
+
+   if(useADX)
    {
       double adx[];
       ArraySetAsSeries(adx, true);
       if(CopyBuffer(handleADX_M1, 0, 0, 2, adx) < 2) return 0;
-      if(adx[1] < InpADXThreshold) return 0;
+      if(adx[1] < adxMinimum) return 0;            // only strong trend
    }
 
-   // Buy: bounce off lower band — bar 2 closed below/at lower band, bar 1 closed back above
-   if(close[2] <= kLower2 && close[1] > kLower1 && h1Bullish) return 1;
+   // Minimum volatility filter (avoid chop on Gold M1)
+   double currentATR = atr[1];
+   if(currentATR < 0.25) return 0;   // adjust between 0.20-0.30 after backtest
 
-   // Sell: rejection from upper band — bar 2 closed above/at upper band, bar 1 closed back below
+   // Original bounce logic
+   if(close[2] <= kLower2 && close[1] > kLower1 && h1Bullish) return 1;
    if(close[2] >= kUpper2 && close[1] < kUpper1 && h1Bearish) return -1;
 
    return 0;
