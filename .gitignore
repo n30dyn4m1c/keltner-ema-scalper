@@ -1,0 +1,17 @@
+# MQL5 compiled files
+*.ex5
+
+# MetaEditor files
+*.log
+*.bak
+*~
+
+# System files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
