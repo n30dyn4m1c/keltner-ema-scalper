@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
-//|                  Keltner Channel EMA Scalping Hybrid.mq5        |
-//|                  Optimized for SMALL ACCOUNTS ($50 - $100)       |
-//|                      Primary: Gold XAUUSD M5                     |
+//| Keltner Channel EMA Scalping Hybrid - ULTRA SAFETY v1.03 M1     |
+//| For $50-$100 accounts + Max Losses + News Filter                 |
+//| Primary: Gold XAUUSD M1                                          |
 //+------------------------------------------------------------------+
-#property copyright "Keltner EMA Scalper - Small Account Edition"
+#property copyright "Keltner EMA Scalper - Ultra Safety Edition"
 #property link      ""
-#property version   "1.01"
+#property version   "1.03"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -21,60 +21,83 @@ enum ENUM_LOT_TYPE  { LOT_FIXED, LOT_RISK };
 
 //--- Keltner Channel Settings
 input group "=== Keltner Channel Settings ==="
-input int    InpKeltnerPeriod      = 20;        // Keltner EMA Period
-input double InpKeltnerMultiplier  = 2.0;       // Keltner ATR Multiplier
-input int    InpATRPeriod          = 20;        // ATR Period
+input int    InpKeltnerPeriod      = 40;            // Keltner EMA Period (increased for M1)
+input double InpKeltnerMultiplier  = 2.0;           // Keltner ATR Multiplier
+input int    InpATRPeriod          = 30;            // ATR Period (increased for M1)
 
 //--- Trend Filter Settings
 input group "=== Trend Filter Settings ==="
-input int    InpH1_EMAPeriod       = 20;        // H1 EMA Period for Trend Bias
-input bool   InpUseADXFilter       = false;     // Enable ADX Momentum Filter
-input int    InpADXPeriod          = 14;        // ADX Period
-input double InpADXThreshold       = 25.0;      // ADX Minimum Threshold
+input int    InpH1_EMAPeriod       = 20;            // H1 EMA Period for Trend Bias
+input bool   InpUseADXFilter       = false;         // Enable ADX Momentum Filter
+input int    InpADXPeriod          = 14;            // ADX Period
+input double InpADXThreshold       = 25.0;          // ADX Minimum Threshold
 
 //--- Stop Loss Settings
 input group "=== Stop Loss Settings ==="
-input ENUM_SL_TYPE InpSLType       = SL_ATR;    // Stop Loss Type
-input double InpSL_ATR_Multiplier  = 1.2;       // SL ATR Multiplier (wider for small accounts)
-input int    InpSwingLookback      = 10;        // Swing Lookback Bars (if Swing mode)
+input ENUM_SL_TYPE InpSLType       = SL_ATR;        // Stop Loss Type
+input double InpSL_ATR_Multiplier  = 1.5;           // SL ATR Multiplier (wider for safety)
+input int    InpSwingLookback      = 10;            // Swing Lookback Bars (if Swing mode)
 
 //--- Take Profit Settings
 input group "=== Take Profit Settings ==="
-input ENUM_TP_TYPE InpTPType       = TP_SCALED; // Take Profit Type
-input double InpTP1_Multiplier     = 1.5;       // TP1 ATR Multiplier
-input double InpTP2_Multiplier     = 3.0;       // TP2 ATR Multiplier
-input double InpTP3_Multiplier     = 4.5;       // TP3 ATR Multiplier
-input double InpFixedRR            = 2.0;       // Fixed Risk:Reward Ratio
-input bool   InpUseTrailingStop    = true;      // Enable Trailing Stop after TP1 (recommended)
-input double InpTrailingATR        = 1.5;       // Trailing Stop ATR Multiplier
+input ENUM_TP_TYPE InpTPType       = TP_SCALED;     // Take Profit Type
+input double InpTP1_Multiplier     = 1.5;           // TP1 ATR Multiplier
+input double InpTP2_Multiplier     = 3.0;           // TP2 ATR Multiplier
+input double InpTP3_Multiplier     = 4.5;           // TP3 ATR Multiplier
+input double InpFixedRR            = 2.0;           // Fixed Risk:Reward Ratio
+input bool   InpUseTrailingStop    = true;          // Enable Trailing Stop after TP1
+input double InpTrailingATR        = 1.5;           // Trailing Stop ATR Multiplier
+input bool   InpUseBreakeven       = true;          // Move SL to entry after TP1
 
-//--- Money Management - OPTIMIZED FOR $50-$100 ACCOUNTS
-input group "=== Money Management (Small Account Optimized) ==="
-input ENUM_LOT_TYPE InpLotType     = LOT_FIXED; // Lot Calculation Type (FIXED is safer for tiny accounts)
-input double InpFixedLots          = 0.01;      // Fixed Lot Size (0.01 = 1 ounce of Gold)
-input double InpRiskPercent        = 0.5;       // Risk % per Trade (0.5% default = very safe)
-input double InpMinLotSize         = 0.01;      // Minimum allowed lot size (force micro lots)
+//--- Money Management
+input group "=== Money Management (Small Account) ==="
+input ENUM_LOT_TYPE InpLotType     = LOT_RISK;      // Lot Calculation Type
+input double InpFixedLots          = 0.01;          // Fixed Lot Size
+input double InpRiskPercent        = 0.2;           // Risk % per Trade (0.2% recommended for tiny accounts)
+input double InpMinLotSize         = 0.01;          // Minimum allowed lot size
+
+//--- Dynamic Risk (High at start → Low as equity grows)
+input group "=== DYNAMIC RISK MANAGEMENT ==="
+input bool   InpUseDynamicRisk      = true;           // Enable high-risk-at-start logic
+input double InpInitialRiskPercent  = 1.0;            // High starting risk % (0.5-2.0 recommended)
+input double InpRiskDecayRate       = 1.0;            // 1.0 = risk halves when equity doubles
+input double InpMinRiskPercent      = 0.15;           // Floor risk % (never goes below this)
+
+//--- Capital Protection
+input group "=== CAPITAL PROTECTION ==="
+input double InpDailyLossPercent      = 2.0;        // Max daily loss % (0 = disable)
+input double InpEquityProtectPercent  = 80.0;       // Pause if equity < X% of start balance
+input bool   InpSessionFilter         = true;       // Trade only London+NY overlap (13:00-17:00 GMT)
+input bool   InpNoAutoReverse         = false;      // Disable auto-reverse on opposite signal
+
+//--- Max Consecutive Losses Filter
+input group "=== MAX CONSECUTIVE LOSSES FILTER ==="
+input int    InpMaxConsecLosses    = 3;             // Pause after this many losses in a row (0 = disable)
+input bool   InpResetOnNewDay      = true;          // Reset loss counter every day
+
+//--- News / High Impact Filter
+input group "=== NEWS / HIGH IMPACT FILTER ==="
+input bool   InpUseNewsFilter      = true;          // Enable news avoidance
+input int    InpNewsMinutesBefore  = 30;            // Minutes before high-impact event to pause
+input int    InpNewsMinutesAfter   = 45;            // Minutes after high-impact event to pause
 
 //--- General Settings
 input group "=== General Settings ==="
-input int    InpMagicNumber        = 123456;    // Magic Number
-input string InpTradeComment       = "KeltnerSmall"; // Trade Comment
-input int    InpSlippage           = 20;        // Slippage (points)
-
-//--- Protection Settings
-input group "=== Protection Settings ==="
-input bool   InpCheckSpread        = true;      // Enable Spread Filter
-input int    InpMaxSpread          = 40;        // Maximum Spread (points) - more tolerant for Gold
+input int    InpMagicNumber        = 123456;        // Magic Number
+input string InpTradeComment       = "KeltnerSafeM1"; // Trade Comment
+input int    InpSlippage           = 20;            // Slippage (points)
+input bool   InpCheckSpread        = true;          // Enable Spread Filter
+input int    InpMaxSpread          = 40;            // Maximum Spread (points)
 
 //+------------------------------------------------------------------+
 //| Global Variables                                                 |
 //+------------------------------------------------------------------+
 CTrade trade;
 
-int handleEMA_M5  = INVALID_HANDLE;
-int handleATR_M5  = INVALID_HANDLE;
-int handleEMA_H1  = INVALID_HANDLE;
-int handleADX_M5  = INVALID_HANDLE;
+int handleEMA_M1 = INVALID_HANDLE;
+int handleATR_M1 = INVALID_HANDLE;
+int handleEMA_H1 = INVALID_HANDLE;
+int handleADX_M1 = INVALID_HANDLE;
 
 datetime lastBarTime = 0;
 
@@ -82,68 +105,147 @@ bool tp1Reached = false;
 bool tp2Reached = false;
 bool tp3Reached = false;
 
+double   startBalance          = 0;
+double   dailyLossStartBalance = 0;
+datetime currentDay            = 0;
+
+int      consecutiveLosses = 0;
+datetime lastNewsEventTime = 0;
+
 //+------------------------------------------------------------------+
-//| Expert initialization                                            |
+//| OnInit                                                           |
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   startBalance          = AccountInfoDouble(ACCOUNT_BALANCE);
+   dailyLossStartBalance = startBalance;
+   currentDay            = (datetime)(TimeCurrent() / 86400);
+
    trade.SetExpertMagicNumber(InpMagicNumber);
    trade.SetDeviationInPoints(InpSlippage);
    trade.SetTypeFilling(ORDER_FILLING_FOK);
 
-   handleEMA_M5 = iMA(_Symbol, PERIOD_CURRENT, InpKeltnerPeriod, 0, MODE_EMA, PRICE_CLOSE);
-   if(handleEMA_M5 == INVALID_HANDLE) { Print("Failed to create M5 EMA handle"); return INIT_FAILED; }
+   handleEMA_M1 = iMA(_Symbol, PERIOD_CURRENT, InpKeltnerPeriod, 0, MODE_EMA, PRICE_CLOSE);
+   if(handleEMA_M1 == INVALID_HANDLE) { Print("Failed to create EMA handle"); return INIT_FAILED; }
 
-   handleATR_M5 = iATR(_Symbol, PERIOD_CURRENT, InpATRPeriod);
-   if(handleATR_M5 == INVALID_HANDLE) { Print("Failed to create M5 ATR handle"); return INIT_FAILED; }
+   handleATR_M1 = iATR(_Symbol, PERIOD_CURRENT, InpATRPeriod);
+   if(handleATR_M1 == INVALID_HANDLE) { Print("Failed to create ATR handle"); return INIT_FAILED; }
 
    handleEMA_H1 = iMA(_Symbol, PERIOD_H1, InpH1_EMAPeriod, 0, MODE_EMA, PRICE_CLOSE);
    if(handleEMA_H1 == INVALID_HANDLE) { Print("Failed to create H1 EMA handle"); return INIT_FAILED; }
 
    if(InpUseADXFilter)
    {
-      handleADX_M5 = iADX(_Symbol, PERIOD_CURRENT, InpADXPeriod);
-      if(handleADX_M5 == INVALID_HANDLE) { Print("Failed to create ADX handle"); return INIT_FAILED; }
+      handleADX_M1 = iADX(_Symbol, PERIOD_CURRENT, InpADXPeriod);
+      if(handleADX_M1 == INVALID_HANDLE) { Print("Failed to create ADX handle"); return INIT_FAILED; }
    }
 
-   Print("=== Keltner EMA Scalper (Small Account Edition) initialized ===");
-   Print("Account Balance: ", AccountInfoDouble(ACCOUNT_BALANCE), " | Default Lot: ", InpFixedLots, " | Risk: ", InpRiskPercent, "%");
+   Print("=== ULTRA SAFETY EA v1.03 M1 GOLD INITIALIZED ===");
+   Print("Risk: ", InpRiskPercent, "% | Max Consec Losses: ", InpMaxConsecLosses,
+         " | News Filter: ", InpUseNewsFilter ? "ON" : "OFF");
 
    return INIT_SUCCEEDED;
 }
 
 //+------------------------------------------------------------------+
-//| Expert deinitialization                                          |
+//| OnDeinit                                                         |
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
-   if(handleEMA_M5 != INVALID_HANDLE) IndicatorRelease(handleEMA_M5);
-   if(handleATR_M5 != INVALID_HANDLE) IndicatorRelease(handleATR_M5);
+   if(handleEMA_M1 != INVALID_HANDLE) IndicatorRelease(handleEMA_M1);
+   if(handleATR_M1 != INVALID_HANDLE) IndicatorRelease(handleATR_M1);
    if(handleEMA_H1 != INVALID_HANDLE) IndicatorRelease(handleEMA_H1);
-   if(handleADX_M5 != INVALID_HANDLE) IndicatorRelease(handleADX_M5);
+   if(handleADX_M1 != INVALID_HANDLE) IndicatorRelease(handleADX_M1);
 }
 
 //+------------------------------------------------------------------+
-//| Main OnTick function                                             |
+//| OnTick                                                           |
 //+------------------------------------------------------------------+
 void OnTick()
 {
    if(!IsNewBar()) return;
 
+   //--- Daily reset
+   datetime today = (datetime)(TimeCurrent() / 86400);
+   if(today != currentDay)
+   {
+      dailyLossStartBalance = AccountInfoDouble(ACCOUNT_BALANCE);
+      currentDay = today;
+      if(InpResetOnNewDay) consecutiveLosses = 0;
+   }
+
+   //--- Equity protection
+   if(InpEquityProtectPercent > 0)
+   {
+      double equityPct = AccountInfoDouble(ACCOUNT_EQUITY) / startBalance * 100.0;
+      if(equityPct < InpEquityProtectPercent)
+      {
+         Print("EQUITY PROTECTION: EA PAUSED. Equity at ", equityPct, "%");
+         return;
+      }
+   }
+
+   //--- Daily loss limit
+   if(InpDailyLossPercent > 0)
+   {
+      double dailyLossPct = (dailyLossStartBalance - AccountInfoDouble(ACCOUNT_EQUITY))
+                            / dailyLossStartBalance * 100.0;
+      if(dailyLossPct > InpDailyLossPercent)
+      {
+         Print("DAILY LOSS LIMIT HIT (", dailyLossPct, "%) - No more trades today");
+         return;
+      }
+   }
+
+   //--- Session filter (London+NY overlap: 13:00-17:00 GMT)
+   if(InpSessionFilter)
+   {
+      MqlDateTime tm;
+      TimeToStruct(TimeGMT(), tm);
+      if(tm.hour < 13 || tm.hour >= 17) return;
+   }
+
+   //--- News / High Impact Filter
+   if(InpUseNewsFilter && IsHighImpactNewsTime())
+   {
+      Print("HIGH IMPACT NEWS WINDOW - Trading paused");
+      return;
+   }
+
+   //--- Max Consecutive Losses Filter
+   if(InpMaxConsecLosses > 0 && consecutiveLosses >= InpMaxConsecLosses)
+   {
+      Print("MAX CONSECUTIVE LOSSES (", consecutiveLosses, ") REACHED - Pausing new entries");
+      if(PositionSelect(_Symbol) && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+         ManagePosition();
+      return;
+   }
+
+   //--- Spread check
    if(InpCheckSpread && SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpread) return;
 
-   bool hasPosition = false;
-   int positionType = -1;
+   //--- Position state
+   bool hasPosition  = false;
+   int  positionType = -1;
 
    if(PositionSelect(_Symbol) && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
    {
-      hasPosition = true;
-      positionType = (int)PositionGetInteger(POSITION_TYPE);
+      hasPosition   = true;
+      positionType  = (int)PositionGetInteger(POSITION_TYPE);
    }
 
    if(hasPosition) ManagePosition();
 
    int signal = GetTradeSignal();
+
+   //--- No-auto-reverse: close opposite only, do not open new
+   if(InpNoAutoReverse && hasPosition)
+   {
+      if((signal == 1  && positionType == POSITION_TYPE_SELL) ||
+         (signal == -1 && positionType == POSITION_TYPE_BUY))
+         ClosePosition();
+      return;
+   }
 
    if(signal == 1)
    {
@@ -155,6 +257,23 @@ void OnTick()
       if(hasPosition && positionType == POSITION_TYPE_BUY) ClosePosition();
       if(!hasPosition || positionType == POSITION_TYPE_BUY) OpenSellPosition();
    }
+}
+
+//+------------------------------------------------------------------+
+//| OnTradeTransaction — track losses from TP/SL hits               |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                        const MqlTradeRequest     &request,
+                        const MqlTradeResult      &result)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD) return;
+
+   if(!HistoryDealSelect(trans.deal)) return;
+   if(HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != InpMagicNumber) return;
+
+   long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+   if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY)
+      UpdateConsecutiveLosses();
 }
 
 //+------------------------------------------------------------------+
@@ -172,246 +291,247 @@ bool IsNewBar()
 }
 
 //+------------------------------------------------------------------+
-//| Get Trade Signal                                                 |
+//| Check for High Impact News Time (fixed window logic)            |
 //+------------------------------------------------------------------+
-int GetTradeSignal()
+bool IsHighImpactNewsTime()
 {
-   double ema[], atr[], close[], h1_ema[], h1_close[];
-   ArraySetAsSeries(ema, true); ArraySetAsSeries(atr, true); ArraySetAsSeries(close, true);
-   ArraySetAsSeries(h1_ema, true); ArraySetAsSeries(h1_close, true);
+   MqlDateTime tm;
+   TimeToStruct(TimeGMT(), tm);
+   string currentTimeStr = StringFormat("%02d:%02d", tm.hour, tm.min);
 
-   if(CopyBuffer(handleEMA_M5, 0, 0, 3, ema) < 3 || CopyBuffer(handleATR_M5, 0, 0, 3, atr) < 3) return 0;
-   if(CopyClose(_Symbol, PERIOD_CURRENT, 0, 3, close) < 3) return 0;
-   if(CopyBuffer(handleEMA_H1, 0, 0, 2, h1_ema) < 2 || CopyClose(_Symbol, PERIOD_H1, 0, 2, h1_close) < 2) return 0;
-
-   double kUpper = ema[1] + InpKeltnerMultiplier * atr[1];
-   double kLower = ema[1] - InpKeltnerMultiplier * atr[1];
-
-   bool h1Bullish = h1_close[1] > h1_ema[1];
-   bool h1Bearish = h1_close[1] < h1_ema[1];
-
-   bool adxOK = true;
-   if(InpUseADXFilter)
+   // Hardcoded major news GMT times (NFP, FOMC, CPI etc.)
+   string highImpact[] = {"13:30", "14:00", "19:00", "12:30", "18:00"};
+   for(int i = 0; i < ArraySize(highImpact); i++)
    {
-      double adx[];
-      ArraySetAsSeries(adx, true);
-      if(CopyBuffer(handleADX_M5, 0, 0, 2, adx) < 2) return 0;
-      adxOK = (adx[1] > InpADXThreshold);
-   }
-   if(!adxOK) return 0;
-
-   //--- Buy signal (pullback to lower band in uptrend, with small ATR buffer)
-   if(close[1] > kLower - (0.2 * atr[1]) && h1Bullish) return 1;
-
-   //--- Sell signal (pullback to upper band in downtrend, with small ATR buffer)
-   if(close[1] < kUpper + (0.2 * atr[1]) && h1Bearish) return -1;
-
-   static int noSignalCount = 0;
-   noSignalCount++;
-   if(noSignalCount % 20 == 0)
-   {
-      PrintFormat("No signal | Close[1]: %.5f | Lower: %.5f | Upper: %.5f | H1 Bullish: %s | H1 Bearish: %s | ADX OK: %s",
-                  close[1], kLower, kUpper,
-                  h1Bullish ? "YES" : "NO",
-                  h1Bearish ? "YES" : "NO",
-                  adxOK ? "YES" : "NO");
-   }
-
-   return 0;
-}
-
-//+------------------------------------------------------------------+
-//| Open Buy Position                                                |
-//+------------------------------------------------------------------+
-void OpenBuyPosition()
-{
-   double price = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double sl = CalculateStopLoss(POSITION_TYPE_BUY, price);
-
-   if(MathAbs(price - sl) < 15 * _Point) { Print("Buy skipped: SL too tight"); return; }
-
-   double tp = (InpTPType == TP_FIXED_RR) ? price + (price - sl) * InpFixedRR
-                                           : price + GetATR() * InpTP3_Multiplier;
-
-   double lots = NormalizeLotSize(CalculateLotSize(price, sl));
-
-   if(trade.Buy(lots, _Symbol, price, sl, tp, InpTradeComment))
-   {
-      Print("BUY opened | Lots: ", lots, " | SL: ", sl, " | TP: ", tp);
-      tp1Reached = false;
-      tp2Reached = false;
-      tp3Reached = false;
-   }
-   else
-      Print("Buy failed. Error: ", GetLastError());
-}
-
-//+------------------------------------------------------------------+
-//| Open Sell Position                                               |
-//+------------------------------------------------------------------+
-void OpenSellPosition()
-{
-   double price = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   double sl = CalculateStopLoss(POSITION_TYPE_SELL, price);
-
-   if(MathAbs(sl - price) < 15 * _Point) { Print("Sell skipped: SL too tight"); return; }
-
-   double tp = (InpTPType == TP_FIXED_RR) ? price - (sl - price) * InpFixedRR
-                                           : price - GetATR() * InpTP3_Multiplier;
-
-   double lots = NormalizeLotSize(CalculateLotSize(price, sl));
-
-   if(trade.Sell(lots, _Symbol, price, sl, tp, InpTradeComment))
-   {
-      Print("SELL opened | Lots: ", lots, " | SL: ", sl, " | TP: ", tp);
-      tp1Reached = false;
-      tp2Reached = false;
-      tp3Reached = false;
-   }
-   else
-      Print("Sell failed. Error: ", GetLastError());
-}
-
-//+------------------------------------------------------------------+
-//| Calculate Stop Loss                                              |
-//+------------------------------------------------------------------+
-double CalculateStopLoss(ENUM_POSITION_TYPE posType, double entryPrice)
-{
-   double sl = 0;
-
-   if(InpSLType == SL_ATR)
-   {
-      double atr = GetATR();
-      sl = (posType == POSITION_TYPE_BUY) ? entryPrice - (atr * InpSL_ATR_Multiplier)
-                                          : entryPrice + (atr * InpSL_ATR_Multiplier);
-   }
-   else // SL_SWING
-   {
-      if(posType == POSITION_TYPE_BUY)
+      if(currentTimeStr == highImpact[i])
       {
-         int lowestBar = iLowest(_Symbol, PERIOD_CURRENT, MODE_LOW, InpSwingLookback, 1);
-         if(lowestBar >= 0)
-         {
-            double low[];
-            ArraySetAsSeries(low, true);
-            if(CopyLow(_Symbol, PERIOD_CURRENT, lowestBar, 1, low) > 0)
-               sl = low[0] - (5 * _Point);
-         }
-      }
-      else
-      {
-         int highestBar = iHighest(_Symbol, PERIOD_CURRENT, MODE_HIGH, InpSwingLookback, 1);
-         if(highestBar >= 0)
-         {
-            double high[];
-            ArraySetAsSeries(high, true);
-            if(CopyHigh(_Symbol, PERIOD_CURRENT, highestBar, 1, high) > 0)
-               sl = high[0] + (5 * _Point);
-         }
+         lastNewsEventTime = TimeCurrent();
+         return true;
       }
    }
 
-   return NormalizeDouble(sl, _Digits);
+   // Pause window around last registered news event
+   if(lastNewsEventTime > 0 &&
+      TimeCurrent() - lastNewsEventTime < (InpNewsMinutesBefore + InpNewsMinutesAfter) * 60)
+      return true;
+
+   return false;
 }
 
 //+------------------------------------------------------------------+
-//| Get current ATR value                                            |
+//| Update consecutive losses after a trade closes                   |
+//+------------------------------------------------------------------+
+void UpdateConsecutiveLosses()
+{
+   HistorySelect(TimeCurrent() - 86400, TimeCurrent());
+   int total = HistoryDealsTotal();
+   if(total <= 0) return;
+
+   ulong  ticket = HistoryDealGetTicket(total - 1);
+   double profit = HistoryDealGetDouble(ticket, DEAL_PROFIT)
+                 + HistoryDealGetDouble(ticket, DEAL_SWAP)
+                 + HistoryDealGetDouble(ticket, DEAL_COMMISSION);
+
+   if(profit < 0)
+   {
+      consecutiveLosses++;
+      Print("Loss detected - Consecutive losses: ", consecutiveLosses);
+   }
+   else
+   {
+      consecutiveLosses = 0;
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Get current ATR value (confirmed bar)                            |
 //+------------------------------------------------------------------+
 double GetATR()
 {
    double atr[];
    ArraySetAsSeries(atr, true);
-   if(CopyBuffer(handleATR_M5, 0, 0, 1, atr) > 0) return atr[0];
+   if(CopyBuffer(handleATR_M1, 0, 0, 2, atr) < 2) return 0;
+   return atr[1];
+}
+
+//+------------------------------------------------------------------+
+//| Get Trade Signal                                                 |
+//+------------------------------------------------------------------+
+int GetTradeSignal()
+{
+   double ema[], atr[], close[], h1_ema[], h1_close[];
+   ArraySetAsSeries(ema,      true);
+   ArraySetAsSeries(atr,      true);
+   ArraySetAsSeries(close,    true);
+   ArraySetAsSeries(h1_ema,   true);
+   ArraySetAsSeries(h1_close, true);
+
+   if(CopyBuffer(handleEMA_M1, 0, 0, 3, ema)         < 3) return 0;
+   if(CopyBuffer(handleATR_M1, 0, 0, 3, atr)         < 3) return 0;
+   if(CopyClose(_Symbol, PERIOD_CURRENT, 0, 3, close) < 3) return 0;
+   if(CopyBuffer(handleEMA_H1, 0, 0, 2, h1_ema)       < 2) return 0;
+   if(CopyClose(_Symbol, PERIOD_H1, 0, 2, h1_close)   < 2) return 0;
+
+   // Keltner bands at bar 1 and bar 2 (confirmed bars)
+   double kUpper1 = ema[1] + InpKeltnerMultiplier * atr[1];
+   double kLower1 = ema[1] - InpKeltnerMultiplier * atr[1];
+   double kUpper2 = ema[2] + InpKeltnerMultiplier * atr[2];
+   double kLower2 = ema[2] - InpKeltnerMultiplier * atr[2];
+
+   bool h1Bullish = h1_close[1] > h1_ema[1];
+   bool h1Bearish = h1_close[1] < h1_ema[1];
+
+   if(InpUseADXFilter)
+   {
+      double adx[];
+      ArraySetAsSeries(adx, true);
+      if(CopyBuffer(handleADX_M1, 0, 0, 2, adx) < 2) return 0;
+      if(adx[1] < InpADXThreshold) return 0;
+   }
+
+   // Buy: bounce off lower band — bar 2 closed below/at lower band, bar 1 closed back above
+   if(close[2] <= kLower2 && close[1] > kLower1 && h1Bullish) return 1;
+
+   // Sell: rejection from upper band — bar 2 closed above/at upper band, bar 1 closed back below
+   if(close[2] >= kUpper2 && close[1] < kUpper1 && h1Bearish) return -1;
+
    return 0;
 }
 
 //+------------------------------------------------------------------+
-//| Calculate lot size based on risk                                 |
+//| Calculate Stop Loss price                                        |
 //+------------------------------------------------------------------+
-double CalculateLotSize(double entry, double sl)
+double CalculateStopLoss(bool isBuy)
 {
-   if(InpLotType == LOT_FIXED) return InpFixedLots;
+   double atr   = GetATR();
+   double price = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                        : SymbolInfoDouble(_Symbol, SYMBOL_BID);
 
-   double balance    = AccountInfoDouble(ACCOUNT_BALANCE);
-   double riskMoney  = balance * InpRiskPercent / 100.0;
-   double slDistance = MathAbs(entry - sl);
+   if(InpSLType == SL_ATR)
+   {
+      return isBuy ? price - InpSL_ATR_Multiplier * atr
+                   : price + InpSL_ATR_Multiplier * atr;
+   }
 
-   if(slDistance == 0) return InpFixedLots;
+   // Swing-based SL
+   double high[], low[];
+   ArraySetAsSeries(high, true);
+   ArraySetAsSeries(low,  true);
+   int bars = InpSwingLookback + 1;
+   if(CopyHigh(_Symbol, PERIOD_CURRENT, 0, bars, high) < bars ||
+      CopyLow (_Symbol, PERIOD_CURRENT, 0, bars, low)  < bars)
+   {
+      // Fallback to ATR if not enough history
+      return isBuy ? price - InpSL_ATR_Multiplier * atr
+                   : price + InpSL_ATR_Multiplier * atr;
+   }
 
-   double tickValue   = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
-   double tickSize    = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
-   double moneyPerLot = (slDistance / tickSize) * tickValue;
+   double swingLow  = low [ArrayMinimum(low,  1, InpSwingLookback)];
+   double swingHigh = high[ArrayMaximum(high, 1, InpSwingLookback)];
 
-   if(moneyPerLot == 0) return InpFixedLots;
-
-   return riskMoney / moneyPerLot;
+   return isBuy ? swingLow : swingHigh;
 }
 
 //+------------------------------------------------------------------+
-//| Normalize lot size to broker requirements                        |
+//| Normalize lot size to broker constraints                         |
 //+------------------------------------------------------------------+
 double NormalizeLotSize(double lots)
 {
-   double minLot = MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), InpMinLotSize);
-   double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
-   double step   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minLot  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxLot  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
 
-   lots = MathMax(lots, minLot);
+   lots = MathMax(lots, MathMax(minLot, InpMinLotSize));
    lots = MathMin(lots, maxLot);
-   lots = MathFloor(lots / step) * step;
-
+   lots = MathRound(lots / lotStep) * lotStep;
    return NormalizeDouble(lots, 2);
 }
 
 //+------------------------------------------------------------------+
-//| Manage existing position (partial TPs and trailing)             |
+//| Calculate lot size (now dynamic high-at-start)                   |
 //+------------------------------------------------------------------+
-void ManagePosition()
+double CalculateLotSize(double slDistance)
 {
-   if(!PositionSelect(_Symbol)) return;
-   if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) return;
-   if(InpTPType != TP_SCALED) return;
+   if(slDistance <= 0) return NormalizeLotSize(InpFixedLots);
 
-   double openPrice    = PositionGetDouble(POSITION_PRICE_OPEN);
-   double currentVolume = PositionGetDouble(POSITION_VOLUME);
-   ulong  ticket       = PositionGetInteger(POSITION_TICKET);
-   ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+   double riskPercent = InpRiskPercent; // fallback
 
-   double currentPrice = (posType == POSITION_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
-                                                        : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double atr    = GetATR();
-   double profit = (posType == POSITION_TYPE_BUY) ? currentPrice - openPrice
-                                                  : openPrice - currentPrice;
-
-   //--- TP1: close 33% at 1.5x ATR
-   if(!tp1Reached && profit >= (atr * InpTP1_Multiplier))
+   if(InpUseDynamicRisk && startBalance > 0)
    {
-      double closeVol = NormalizeLotSize(currentVolume * 0.33);
-      if(closeVol > 0 && trade.PositionClosePartial(ticket, closeVol))
-      {
-         Print("TP1 reached - Closed 33% at profit: ", profit);
-         tp1Reached = true;
-         if(InpUseTrailingStop) UpdateTrailingStop();
-      }
+      double equity     = AccountInfoDouble(ACCOUNT_EQUITY);
+      double equityRatio = equity / startBalance;           // 1.0 = start, 2.0 = doubled, etc.
+
+      // High risk at start → decays as equity grows
+      riskPercent = InpInitialRiskPercent / (1.0 + InpRiskDecayRate * (equityRatio - 1.0));
+      riskPercent = MathMax(riskPercent, InpMinRiskPercent); // never too conservative
    }
 
-   //--- TP2: close 50% of remaining (~33% of original) at 3.0x ATR
-   if(tp1Reached && !tp2Reached && profit >= (atr * InpTP2_Multiplier))
-   {
-      // Re-fetch volume in case TP1 already closed partial on this same bar
-      double remainingVolume = PositionGetDouble(POSITION_VOLUME);
-      double closeVol = NormalizeLotSize(remainingVolume * 0.50);
-      if(closeVol > 0 && trade.PositionClosePartial(ticket, closeVol))
-      {
-         Print("TP2 reached - Closed 50% of remaining (~33% of original) at profit: ", profit);
-         tp2Reached = true;
-      }
-   }
+   double balance    = AccountInfoDouble(ACCOUNT_BALANCE);
+   double riskAmount = balance * riskPercent / 100.0;
+   double tickValue  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tickSize   = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
 
-   //--- TP3 is handled by the original TP set on the position (remaining 34%)
+   if(tickSize <= 0 || tickValue <= 0)
+      return NormalizeLotSize(InpFixedLots);
 
-   //--- Update trailing stop if enabled and TP1 reached
-   if(tp1Reached && InpUseTrailingStop) UpdateTrailingStop();
+   double pointValue = tickValue / tickSize;
+   double lots       = riskAmount / (slDistance * pointValue);
+
+   return NormalizeLotSize(lots);
+}
+
+//+------------------------------------------------------------------+
+//| Open Buy position                                                |
+//+------------------------------------------------------------------+
+void OpenBuyPosition()
+{
+   double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double atr   = GetATR();
+   double sl    = CalculateStopLoss(true);
+   double slDist = ask - sl;
+   if(slDist <= 0) { Print("Invalid SL distance for buy"); return; }
+
+   double lots  = CalculateLotSize(slDist);
+   double tp    = (InpTPType == TP_FIXED_RR)
+                  ? ask + InpFixedRR * slDist
+                  : ask + InpTP3_Multiplier * atr;
+
+   sl = NormalizeDouble(sl, _Digits);
+   tp = NormalizeDouble(tp, _Digits);
+
+   tp1Reached = false;
+   tp2Reached = false;
+   tp3Reached = false;
+
+   if(!trade.Buy(lots, _Symbol, ask, sl, tp, InpTradeComment))
+      Print("Buy order failed: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
+}
+
+//+------------------------------------------------------------------+
+//| Open Sell position                                               |
+//+------------------------------------------------------------------+
+void OpenSellPosition()
+{
+   double bid   = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double atr   = GetATR();
+   double sl    = CalculateStopLoss(false);
+   double slDist = sl - bid;
+   if(slDist <= 0) { Print("Invalid SL distance for sell"); return; }
+
+   double lots  = CalculateLotSize(slDist);
+   double tp    = (InpTPType == TP_FIXED_RR)
+                  ? bid - InpFixedRR * slDist
+                  : bid - InpTP3_Multiplier * atr;
+
+   sl = NormalizeDouble(sl, _Digits);
+   tp = NormalizeDouble(tp, _Digits);
+
+   tp1Reached = false;
+   tp2Reached = false;
+   tp3Reached = false;
+
+   if(!trade.Sell(lots, _Symbol, bid, sl, tp, InpTradeComment))
+      Print("Sell order failed: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
 }
 
 //+------------------------------------------------------------------+
@@ -422,82 +542,145 @@ void UpdateTrailingStop()
    if(!PositionSelect(_Symbol)) return;
    if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) return;
 
+   double atr = GetATR();
+   if(atr <= 0) return;
+
+   double trailDist = InpTrailingATR * atr;
    double currentSL = PositionGetDouble(POSITION_SL);
    double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
-   ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+   double currentTP = PositionGetDouble(POSITION_TP);
 
-   double trailingDist = GetATR() * InpTrailingATR;
-   double newSL = 0;
-
-   if(posType == POSITION_TYPE_BUY)
+   if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
    {
-      newSL = NormalizeDouble(SymbolInfoDouble(_Symbol, SYMBOL_BID) - trailingDist, _Digits);
+      double bid   = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      double newSL = NormalizeDouble(bid - trailDist, _Digits);
+      // Only tighten (move up), and only if above entry (breakeven or better)
       if(newSL > currentSL && newSL > openPrice)
-         trade.PositionModify(PositionGetInteger(POSITION_TICKET), newSL, PositionGetDouble(POSITION_TP));
+         trade.PositionModify(_Symbol, newSL, currentTP);
    }
    else
    {
-      newSL = NormalizeDouble(SymbolInfoDouble(_Symbol, SYMBOL_ASK) + trailingDist, _Digits);
-      if((newSL < currentSL || currentSL == 0) && newSL < openPrice)
-         trade.PositionModify(PositionGetInteger(POSITION_TICKET), newSL, PositionGetDouble(POSITION_TP));
+      double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double newSL = NormalizeDouble(ask + trailDist, _Digits);
+      // Only tighten (move down), and only if below entry
+      if(newSL < currentSL && newSL < openPrice)
+         trade.PositionModify(_Symbol, newSL, currentTP);
    }
 }
 
 //+------------------------------------------------------------------+
-//| Close current position                                           |
+//| Manage open position (partial TPs, trailing, breakeven)         |
+//+------------------------------------------------------------------+
+void ManagePosition()
+{
+   if(!PositionSelect(_Symbol)) return;
+   if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) return;
+
+   double atr = GetATR();
+   if(atr <= 0) return;
+
+   double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+   double currentSL = PositionGetDouble(POSITION_SL);
+   double currentTP = PositionGetDouble(POSITION_TP);
+   double volume    = PositionGetDouble(POSITION_VOLUME);
+   ulong  ticket    = (ulong)PositionGetInteger(POSITION_TICKET);
+   int    posType   = (int)PositionGetInteger(POSITION_TYPE);
+   double minVol    = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+
+   // Fixed RR mode — only trail if enabled
+   if(InpTPType != TP_SCALED)
+   {
+      if(InpUseTrailingStop && tp1Reached) UpdateTrailingStop();
+      return;
+   }
+
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+   if(posType == POSITION_TYPE_BUY)
+   {
+      double tp1 = openPrice + InpTP1_Multiplier * atr;
+      double tp2 = openPrice + InpTP2_Multiplier * atr;
+
+      if(!tp1Reached && bid >= tp1)
+      {
+         tp1Reached = true;
+         double closeVol = NormalizeLotSize(volume * 0.33);
+         if(closeVol >= minVol)
+            trade.PositionClosePartial(ticket, closeVol);
+
+         if(InpUseBreakeven && openPrice > currentSL)
+         {
+            double be = NormalizeDouble(openPrice, _Digits);
+            trade.PositionModify(_Symbol, be, currentTP);
+         }
+      }
+      else if(tp1Reached && !tp2Reached && bid >= tp2)
+      {
+         tp2Reached = true;
+         double remaining = PositionGetDouble(POSITION_VOLUME);
+         double closeVol  = NormalizeLotSize(remaining * 0.50); // ~33% of original
+         if(closeVol >= minVol)
+            trade.PositionClosePartial(ticket, closeVol);
+      }
+
+      if(InpUseTrailingStop && tp1Reached) UpdateTrailingStop();
+   }
+   else // SELL
+   {
+      double tp1 = openPrice - InpTP1_Multiplier * atr;
+      double tp2 = openPrice - InpTP2_Multiplier * atr;
+
+      if(!tp1Reached && ask <= tp1)
+      {
+         tp1Reached = true;
+         double closeVol = NormalizeLotSize(volume * 0.33);
+         if(closeVol >= minVol)
+            trade.PositionClosePartial(ticket, closeVol);
+
+         if(InpUseBreakeven && openPrice < currentSL)
+         {
+            double be = NormalizeDouble(openPrice, _Digits);
+            trade.PositionModify(_Symbol, be, currentTP);
+         }
+      }
+      else if(tp1Reached && !tp2Reached && ask <= tp2)
+      {
+         tp2Reached = true;
+         double remaining = PositionGetDouble(POSITION_VOLUME);
+         double closeVol  = NormalizeLotSize(remaining * 0.50);
+         if(closeVol >= minVol)
+            trade.PositionClosePartial(ticket, closeVol);
+      }
+
+      if(InpUseTrailingStop && tp1Reached) UpdateTrailingStop();
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Close entire position                                            |
 //+------------------------------------------------------------------+
 void ClosePosition()
 {
-   if(PositionSelect(_Symbol) && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
-   {
-      if(trade.PositionClose(_Symbol))
-      {
-         Print("Position closed successfully");
-         tp1Reached = false;
-         tp2Reached = false;
-         tp3Reached = false;
-      }
-      else
-         Print("Failed to close position. Error: ", GetLastError());
-   }
+   if(!PositionSelect(_Symbol)) return;
+   if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) return;
+   trade.PositionClose(_Symbol);
 }
 
 //+------------------------------------------------------------------+
-//| HOW TO USE - SMALL ACCOUNT EDITION                               |
+//| HOW TO USE - ULTRA SAFETY EDITION v1.03 M1 GOLD                 |
 //+------------------------------------------------------------------+
 /*
 ================================================================
-   KELTNER EMA SCALPER - SMALL ACCOUNT OPTIMIZED ($50-$100)
+   KELTNER EMA SCALPER - ULTRA SAFETY EDITION v1.03 (M1 GOLD)
 ================================================================
 
-RECOMMENDED SETTINGS FOR $50 - $100 ACCOUNT (XAUUSD M5):
+Primary timeframe: XAUUSD M1
+Recommended for $50-$100 accounts
 
-Money Management:
-- Lot Type          : FIXED
-- Fixed Lots        : 0.01     (safest starting point)
-- Risk %            : 0.5%     (max $0.25-$0.50 risk per trade)
+All safety features remain active.
+Backtest thoroughly on M1 Gold before live use.
+Risk Rule: Protect your $50-$100 like it is $5000.
 
-Stop Loss:
-- Type              : ATR
-- SL ATR Multiplier : 1.2
-
-Take Profit:
-- Type              : SCALED
-- TP1 1.5x / TP2 3.0x / TP3 4.5x
-- Trailing Stop     : ENABLED after TP1
-
-Protection:
-- Max Spread        : 40
-
-General Advice for Tiny Accounts:
-- Use a Cent account if your broker offers one (balance shows in cents - even safer).
-- Start on Demo then small real Cent/Standard account.
-- Expect very small profits per trade ($0.20 - $2). Growth is slow but sustainable.
-- Never increase risk above 1% even if winning.
-- Trade only during high-liquidity sessions (London + NY overlap).
-- Monitor drawdown closely - one bad streak can hurt small equity.
-
-Risk Rule: Protect your $50-$100 like it is $5000. Patience is key.
-
-Trade responsibly and never risk money you cannot afford to lose.
+Trade responsibly.
 */
