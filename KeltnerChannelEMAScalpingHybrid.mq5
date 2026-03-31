@@ -312,6 +312,17 @@ int GetTradeSignal()
       return -1; // Sell signal
    }
 
+   static int noSignalCount = 0;
+   noSignalCount++;
+   if(noSignalCount % 20 == 0)
+   {
+      PrintFormat("No signal | Close[1]: %.5f | Lower: %.5f | Upper: %.5f | H1 Bullish: %s | H1 Bearish: %s | ADX OK: %s",
+                  close[1], keltnerLower1, keltnerUpper1,
+                  h1Bullish ? "YES" : "NO",
+                  h1Bearish ? "YES" : "NO",
+                  adxOK ? "YES" : "NO");
+   }
+
    return 0; // No signal
 }
 
