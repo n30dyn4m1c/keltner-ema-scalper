@@ -300,14 +300,14 @@ int GetTradeSignal()
 
    if(!adxOK) return 0;
 
-   //--- Buy signal (pullback to lower band in uptrend, with small ATR buffer)
-   if(close[1] > keltnerLower1 - (0.2 * atrValue[1]) && h1Bullish)
+   //--- Buy signal: close[1] crossed above lower Keltner band + H1 bullish bias
+   if(close[1] > keltnerLower1 && close[2] <= keltnerLower1 && h1Bullish)
    {
       return 1; // Buy signal
    }
 
-   //--- Sell signal (pullback to upper band in downtrend, with small ATR buffer)
-   if(close[1] < keltnerUpper1 + (0.2 * atrValue[1]) && h1Bearish)
+   //--- Sell signal: close[1] crossed below upper Keltner band + H1 bearish bias
+   if(close[1] < keltnerUpper1 && close[2] >= keltnerUpper1 && h1Bearish)
    {
       return -1; // Sell signal
    }
