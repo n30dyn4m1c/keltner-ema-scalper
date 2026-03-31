@@ -576,12 +576,14 @@ void ManagePosition()
    //--- Check TP2 (33% close at 3.0x ATR)
    if(tp1Reached && !tp2Reached && profit >= (atr * InpTP2_Multiplier))
    {
-      double closeVolume = NormalizeLotSize(currentVolume * 0.50); // 50% of remaining = 33% of original
+      // Re-fetch volume in case TP1 already closed partial on this same bar
+      double remainingVolume = PositionGetDouble(POSITION_VOLUME);
+      double closeVolume = NormalizeLotSize(remainingVolume * 0.50); // 50% of remaining = ~33% of original
       if(closeVolume > 0)
       {
          if(trade.PositionClosePartial(ticket, closeVolume))
          {
-            Print("TP2 reached - Closed additional 33% at profit: ", profit);
+            Print("TP2 reached - Closed 50% of remaining (~33% of original) at profit: ", profit);
             tp2Reached = true;
          }
       }
