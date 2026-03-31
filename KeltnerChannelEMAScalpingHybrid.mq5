@@ -326,6 +326,13 @@ void OpenBuyPosition()
    //--- Calculate Stop Loss
    sl = CalculateStopLoss(POSITION_TYPE_BUY, price);
 
+   //--- Skip trade if SL is too tight
+   if(MathAbs(price - sl) < 10 * _Point)
+   {
+      Print("Buy skipped: SL too tight (", MathAbs(price - sl) / _Point, " points)");
+      return;
+   }
+
    //--- Calculate Take Profit based on selected mode
    if(InpTPType == TP_FIXED_RR)
    {
@@ -369,6 +376,13 @@ void OpenSellPosition()
 
    //--- Calculate Stop Loss
    sl = CalculateStopLoss(POSITION_TYPE_SELL, price);
+
+   //--- Skip trade if SL is too tight
+   if(MathAbs(sl - price) < 10 * _Point)
+   {
+      Print("Sell skipped: SL too tight (", MathAbs(sl - price) / _Point, " points)");
+      return;
+   }
 
    //--- Calculate Take Profit based on selected mode
    if(InpTPType == TP_FIXED_RR)
