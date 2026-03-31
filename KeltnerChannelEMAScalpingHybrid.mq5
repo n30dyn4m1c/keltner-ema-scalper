@@ -12,6 +12,27 @@
 #include <Trade\Trade.mqh>
 
 //+------------------------------------------------------------------+
+//| Enumerations                                                      |
+//+------------------------------------------------------------------+
+enum ENUM_SL_TYPE
+{
+   SL_ATR,      // ATR-based Stop Loss
+   SL_SWING     // Swing High/Low Stop Loss
+};
+
+enum ENUM_TP_TYPE
+{
+   TP_SCALED,   // Scaled Partial TPs (33%/33%/34%)
+   TP_FIXED_RR  // Fixed Risk:Reward Ratio
+};
+
+enum ENUM_LOT_TYPE
+{
+   LOT_FIXED,   // Fixed Lot Size
+   LOT_RISK     // Risk % of Balance
+};
+
+//+------------------------------------------------------------------+
 //| Input Parameters - Organized in Groups                           |
 //+------------------------------------------------------------------+
 
@@ -30,22 +51,12 @@ input double InpADXThreshold       = 25.0;      // ADX Minimum Threshold
 
 //--- Stop Loss Settings
 input group "=== Stop Loss Settings ==="
-input enum ENUM_SL_TYPE
-{
-   SL_ATR,      // ATR-based Stop Loss
-   SL_SWING     // Swing High/Low Stop Loss
-};
 input ENUM_SL_TYPE InpSLType       = SL_ATR;    // Stop Loss Type
 input double InpSL_ATR_Multiplier  = 1.0;       // SL ATR Multiplier (if ATR mode)
 input int    InpSwingLookback      = 10;        // Swing Lookback Bars (if Swing mode)
 
 //--- Take Profit Settings
 input group "=== Take Profit Settings ==="
-input enum ENUM_TP_TYPE
-{
-   TP_SCALED,   // Scaled Partial TPs (33%/33%/34%)
-   TP_FIXED_RR  // Fixed Risk:Reward Ratio
-};
 input ENUM_TP_TYPE InpTPType       = TP_SCALED; // Take Profit Type
 input double InpTP1_Multiplier     = 1.5;       // TP1 ATR Multiplier (33% close)
 input double InpTP2_Multiplier     = 3.0;       // TP2 ATR Multiplier (33% close)
@@ -56,11 +67,6 @@ input double InpTrailingATR        = 1.5;       // Trailing Stop ATR Multiplier
 
 //--- Money Management
 input group "=== Money Management ==="
-input enum ENUM_LOT_TYPE
-{
-   LOT_FIXED,   // Fixed Lot Size
-   LOT_RISK     // Risk % of Balance
-};
 input ENUM_LOT_TYPE InpLotType     = LOT_FIXED; // Lot Calculation Type
 input double InpFixedLots          = 0.01;      // Fixed Lot Size
 input double InpRiskPercent        = 1.0;       // Risk % per Trade (if Risk mode)
@@ -294,16 +300,14 @@ int GetTradeSignal()
 
    if(!adxOK) return 0;
 
-   //--- Check for Buy signal
-   // Close[1] crossed above lower Keltner band + H1 bullish bias
-   if(close[1] > keltnerLower1 && close[2] <= keltnerLower1 && h1Bullish)
+   //--- Buy signal (pullback to lower band in uptrend)
+   if(close[1] >= keltnerLower1 && h1Bullish)
    {
       return 1; // Buy signal
    }
 
-   //--- Check for Sell signal
-   // Close[1] crossed below upper Keltner band + H1 bearish bias
-   if(close[1] < keltnerUpper1 && close[2] >= keltnerUpper1 && h1Bearish)
+   //--- Sell signal (pullback to upper band in downtrend)
+   if(close[1] <= keltnerUpper1 && h1Bearish)
    {
       return -1; // Sell signal
    }
